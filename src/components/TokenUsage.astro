@@ -1,0 +1,399 @@
+---
+// Token totals beside a small graph of the last days, one square per day. The
+// server renders a skeleton with the same boxes as the data, so nothing moves
+// when the data arrives. The script fills it in place.
+import { Icon } from 'astro-icon/components';
+import { tokenUsage } from '@data/data';
+
+const days = import.meta.env.PUBLIC_TOKEN_GRAPH_DAYS;
+const columns = import.meta.env.PUBLIC_TOKEN_GRAPH_COLUMNS;
+const iconSize = import.meta.env.PUBLIC_TOKEN_AGENT_ICON_SIZE;
+---
+
+<div
+  class="tokens"
+  data-locale={tokenUsage.locale}
+  data-empty-text={tokenUsage.emptyText}
+  data-top={tokenUsage.topAgents}
+  data-columns={columns}
+  style={`--token-columns: ${columns}; --token-icon: ${iconSize}px`}
+>
+  <div class="tokens-text">
+    <div class="tokens-status"></div>
+    <div class="tokens-total"></div>
+    <div class="tokens-label">{tokenUsage.totalLabel}</div>
+    <div class="tokens-foot">
+      <ul class="tokens-agents">
+        {
+          tokenUsage.agents.map((agent) => (
+            <li data-agent={agent.key} title={agent.name} hidden>
+              {typeof agent.icon === 'string' ? (
+                <Icon name={agent.icon} size={iconSize} aria-hidden="true" />
+              ) : (
+                <img
+                  src={agent.icon.src}
+                  width={iconSize}
+                  height={iconSize}
+                  alt=""
+                />
+              )}
+              <span class="sr-only">{agent.name}</span>
+              <span class="tokens-count" />
+            </li>
+          ))
+        }
+      </ul>
+      <a
+        class="tokens-link tap-target"
+        href={tokenUsage.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        >{tokenUsage.linkLabel}<span class="sr-only">
+          (opens in a new tab)</span
+        ></a
+      >
+    </div>
+  </div>
+  <div class="tokens-plot" inert>
+    <div class="tokens-days" role="group">
+      {
+        Array.from({ length: days }, () => (
+          <button
+            type="button"
+            class="tokens-cell"
+            data-level="0"
+            tabindex="-1"
+          />
+        ))
+      }
+    </div>
+  </div>
+  <span class="tokens-tip" aria-hidden="true" hidden></span>
+</div>
+
+<script>
+  import {
+    buildGraph,
+    dateInZone,
+    parseUsage,
+    relativeTime,
+    utcDate,
+    type Usage,
+  } from '@lib/token-graph';
+  import { graphControls } from '@lib/token-graph-controls';
+
+  const root = document.querySelector<HTMLElement>('.tokens')!;
+  const section = root.closest('section')!;
+  const plot = root.querySelector<HTMLElement>('.tokens-plot')!;
+  const graph = root.querySelector<HTMLElement>('.tokens-days')!;
+  const tip = root.querySelector<HTMLElement>('.tokens-tip')!;
+  const { cells, update } = graphControls(
+    root,
+    graph,
+    tip,
+    Number(root.dataset.columns),
+  );
+  const agentList = root.querySelector('.tokens-agents')!;
+  const agentRows = [...agentList.querySelectorAll('li')];
+
+  const locale = root.dataset.locale!;
+  const number = new Intl.NumberFormat(locale);
+  const compact = new Intl.NumberFormat(locale, {
+    notation: 'compact',
+    maximumSignificantDigits: 3,
+  });
+  const formatDate = (options: Intl.DateTimeFormatOptions) => {
+    const format = new Intl.DateTimeFormat(locale, {
+      ...options,
+      timeZone: 'UTC',
+    });
+
+    return (date: string) => format.format(utcDate(date));
+  };
+  const longDay = formatDate({
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+  const shortDay = formatDate({ month: 'short', day: 'numeric' });
+
+  let usage: Usage | undefined;
+
+  const text = (selector: string, value: string) => {
+    root.querySelector(selector)!.textContent = value;
+  };
+
+  function paintDays({ days, timezone }: Usage) {
+    const today = dateInZone(new Date(), timezone);
+    const graphDays = buildGraph(days, today, cells.length);
+
+    graphDays.forEach((day, index) => {
+      const cell = cells[index];
+      const count = day.tokens
+        ? `${number.format(day.tokens)} ${day.tokens === 1 ? 'token' : 'tokens'}`
+        : 'No tokens';
+      cell.dataset.date = day.date;
+      cell.dataset.level = String(day.level);
+      cell.setAttribute('aria-label', `${longDay(day.date)}: ${count}`);
+    });
+
+    const active = graphDays.filter((day) => day.tokens > 0);
+    const busiest = [...active].sort((a, b) => b.tokens - a.tokens)[0];
+    const summary = busiest
+      ? `${active.length} active ${active.length === 1 ? 'day' : 'days'}, busiest ${shortDay(busiest.date)} with ${number.format(busiest.tokens)} tokens`
+      : 'no active days';
+
+    graph.setAttribute(
+      'aria-label',
+      `Token use per day, last ${cells.length} days: ${summary}`,
+    );
+  }
+
+  function paint(data: Usage) {
+    const empty = data.days.size === 0;
+    root.toggleAttribute('data-empty', empty);
+    plot.inert = empty;
+
+    if (empty) {
+      text('.tokens-status', root.dataset.emptyText!);
+
+      return;
+    }
+
+    const count = data.agents.length;
+    const age = relativeTime(data.updatedAt, Date.now(), locale);
+    text(
+      '.tokens-status',
+      `${count} ${count === 1 ? 'agent' : 'agents'}, ${age}`,
+    );
+
+    text('.tokens-total', number.format(data.total));
+
+    const top = data.agents
+      .filter(([, tokens]) => tokens > 0)
+      .sort(([, a], [, b]) => b - a)
+      .slice(0, Number(root.dataset.top));
+
+    for (const row of agentRows) row.hidden = true;
+
+    for (const [key, tokens] of top) {
+      const row = agentRows.find((item) => item.dataset.agent === key);
+
+      if (!row) continue;
+
+      row.querySelector('.tokens-count')!.textContent = compact.format(tokens);
+      row.hidden = false;
+      agentList.append(row); // largest first
+    }
+
+    update(() => paintDays(data));
+  }
+
+  // A failed request keeps the last good data; with none, it hides the section.
+  async function refresh() {
+    try {
+      const response = await fetch(import.meta.env.PUBLIC_AGENT_USAGE_URL);
+
+      if (!response.ok) throw new Error(`token usage: ${response.status}`);
+
+      usage = parseUsage(await response.json());
+    } catch {
+      section.hidden = !usage;
+      section.removeAttribute('data-live');
+
+      return;
+    }
+
+    section.hidden = false;
+    section.setAttribute('data-live', '');
+    paint(usage);
+  }
+
+  refresh();
+  setInterval(
+    () => {
+      if (!document.hidden) refresh();
+    },
+    import.meta.env.PUBLIC_AGENT_USAGE_REFRESH_MS,
+  );
+</script>
+
+<style>
+  /* Grey for no tokens, then steps from the page colour to Claude orange. */
+  .tokens {
+    --token-level-0: color-mix(in srgb, var(--color-text) 7%, var(--color-bg));
+    --token-level-1: color-mix(
+      in srgb,
+      var(--color-claude) 28%,
+      var(--color-bg)
+    );
+    --token-level-2: color-mix(
+      in srgb,
+      var(--color-claude) 50%,
+      var(--color-bg)
+    );
+    --token-level-3: color-mix(
+      in srgb,
+      var(--color-claude) 74%,
+      var(--color-bg)
+    );
+    --token-level-4: var(--color-claude);
+    --token-cell: 12px;
+    --token-gap: 3px;
+    position: relative;
+    display: flex;
+    justify-content: space-between;
+    gap: 2rem;
+    min-width: 0;
+    color: var(--color-text-muted);
+    font-size: var(--text-2xs);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--leading-snug);
+  }
+
+  /* Lines keep their height while they are empty. */
+  .tokens-text {
+    display: grid;
+    align-content: space-between;
+    min-width: 12rem; /* the graph does not move when the text arrives */
+    white-space: nowrap;
+  }
+
+  .tokens-text > * {
+    min-height: 1lh;
+  }
+
+  .tokens-total {
+    color: var(--color-text);
+    font-size: var(--home-text);
+  }
+
+  .tokens-foot,
+  .tokens-agents,
+  .tokens-agents li {
+    display: flex;
+    align-items: center;
+  }
+
+  .tokens-foot,
+  .tokens-agents {
+    gap: 0.5rem;
+  }
+
+  .tokens-agents {
+    margin: 0;
+    padding: 0;
+    font-size: inherit;
+    line-height: inherit;
+    list-style: none;
+  }
+
+  .tokens-agents:not(:has(li:not([hidden]))) {
+    display: none;
+  }
+
+  .tokens-agents li {
+    gap: 0.25rem;
+    margin: 0;
+  }
+
+  .tokens-agents img {
+    flex: none;
+    width: var(--token-icon);
+    height: var(--token-icon);
+  }
+
+  .tokens-agents li[hidden] {
+    display: none;
+  }
+
+  .tokens-link {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* The site's link hover (global.css), from the muted colour of the text. */
+  .tokens-link:hover,
+  .tokens-link:focus-visible {
+    color: var(--color-link-hover);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-thickness: 1px;
+  }
+
+  .tokens-plot {
+    flex: none;
+  }
+
+  .tokens-days {
+    display: grid;
+    grid-template-columns: repeat(var(--token-columns), var(--token-cell));
+    grid-auto-rows: var(--token-cell);
+    gap: var(--token-gap);
+  }
+
+  .tokens-cell {
+    border: 0;
+    border-radius: 2px;
+    background: var(--token-level-0);
+    transition: opacity var(--duration-fast) ease;
+  }
+
+  .tokens-cell:focus-visible {
+    border-radius: 2px;
+    outline-offset: 1px;
+  }
+
+  .tokens-cell:hover {
+    opacity: 0.7;
+  }
+
+  .tokens-cell[data-level='1'] {
+    background: var(--token-level-1);
+  }
+
+  .tokens-cell[data-level='2'] {
+    background: var(--token-level-2);
+  }
+
+  .tokens-cell[data-level='3'] {
+    background: var(--token-level-3);
+  }
+
+  .tokens-cell[data-level='4'] {
+    background: var(--token-level-4);
+  }
+
+  .tokens-tip {
+    position: absolute;
+    z-index: 1;
+    width: max-content;
+    padding: 0 0.5rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-bg);
+    color: var(--color-text);
+    line-height: 22px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .tokens[data-empty] :is(.tokens-plot, .tokens-text > :not(.tokens-status)) {
+    display: none;
+  }
+
+  /* The smallest phones: the graph still fits beside the text. */
+  @media (max-width: 360px) {
+    .tokens {
+      --token-cell: 10px;
+      gap: 0.75rem;
+    }
+  }
+
+  /* Without JavaScript there is no data to show. */
+  @media (scripting: none) {
+    :global(#tokens) {
+      display: none;
+    }
+  }
+</style>

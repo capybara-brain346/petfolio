@@ -1,0 +1,184 @@
+---
+interface Props {
+  tweetId: string;
+  username: string;
+}
+
+const { tweetId, username } = Astro.props;
+
+if (!/^\d+$/.test(tweetId)) {
+  throw new Error(`Invalid X post id: ${JSON.stringify(tweetId)}`);
+}
+
+if (!/^[A-Za-z0-9_]+$/.test(username)) {
+  throw new Error(`Invalid X username: ${JSON.stringify(username)}`);
+}
+
+const postUrl = `https://x.com/${username}/status/${tweetId}`;
+---
+
+<div class="twitter-embed" data-twitter-embed>
+  <div class="twitter-preview">
+    <div class="twitter-preview-header">
+      <strong>X post</strong>
+      <a href={postUrl} target="_blank" rel="noopener noreferrer"
+        >View original</a
+      >
+    </div>
+    <div class="twitter-post"><slot /></div>
+    <button type="button" data-load-twitter>Load interactive post</button>
+    <span class="twitter-status" data-twitter-status aria-live="polite"></span>
+  </div>
+</div>
+
+<style>
+  .twitter-embed {
+    margin: 2rem 0;
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .twitter-preview {
+    width: 100%;
+    padding: 1rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+
+  .twitter-preview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1rem;
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .twitter-preview-header strong {
+    color: var(--color-text);
+    font-weight: var(--weight-strong);
+  }
+
+  .twitter-post :global(.twitter-tweet) {
+    margin-top: 0;
+    margin-bottom: 1rem;
+  }
+
+  [data-load-twitter] {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    padding: 0.45rem 0.7rem;
+    color: var(--color-text);
+    background: var(--color-bg);
+    font: inherit;
+    font-size: var(--text-xs);
+    cursor: pointer;
+  }
+
+  [data-load-twitter]:hover {
+    border-color: var(--color-text-muted);
+  }
+
+  [data-load-twitter]:disabled {
+    cursor: wait;
+    opacity: 0.65;
+  }
+
+  .twitter-status {
+    display: block;
+    margin-top: 0.5rem;
+    color: var(--color-text-muted);
+    font-size: var(--text-xs);
+  }
+</style>
+
+<script>
+  interface TwitterRuntime {
+    widgets?: {
+      load: (root?: Element) => void;
+    };
+  }
+
+  type TwitterWindow = Window & { twttr?: TwitterRuntime };
+
+  let twitterScriptPromise: Promise<TwitterRuntime> | undefined;
+
+  function getTwitterRuntime(): TwitterRuntime | undefined {
+    return (window as TwitterWindow).twttr;
+  }
+
+  function loadTwitterScript(): Promise<TwitterRuntime> {
+    const runtime = getTwitterRuntime();
+    if (runtime?.widgets) return Promise.resolve(runtime);
+    if (twitterScriptPromise) return twitterScriptPromise;
+
+    twitterScriptPromise = new Promise((resolve, reject) => {
+      const existingScript = document.querySelector<HTMLScriptElement>(
+        'script[data-twitter-widgets]',
+      );
+      const script = existingScript ?? document.createElement('script');
+
+      // Forget the failed attempt so that the next click can retry.
+      const fail = (message: string) => {
+        script.remove();
+        twitterScriptPromise = undefined;
+        reject(new Error(message));
+      };
+
+      const onLoad = () => {
+        const loadedRuntime = getTwitterRuntime();
+        if (loadedRuntime?.widgets) {
+          resolve(loadedRuntime);
+        } else {
+          fail('X widgets runtime did not initialize');
+        }
+      };
+
+      script.addEventListener('load', onLoad, { once: true });
+      script.addEventListener(
+        'error',
+        () => fail('X widgets script failed to load'),
+        { once: true },
+      );
+
+      if (!existingScript) {
+        script.async = true;
+        script.src = import.meta.env.PUBLIC_X_WIDGETS_SCRIPT_URL;
+        script.dataset.twitterWidgets = 'true';
+        document.head.append(script);
+      }
+    });
+
+    return twitterScriptPromise;
+  }
+
+  document
+    .querySelectorAll<HTMLElement>('[data-twitter-embed]')
+    .forEach((root) => {
+      const button = root.querySelector<HTMLButtonElement>(
+        '[data-load-twitter]',
+      );
+      const status = root.querySelector<HTMLElement>('[data-twitter-status]');
+      if (!button) return;
+
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
+        if (status) status.textContent = 'Loading interactive post...';
+
+        try {
+          const runtime = await loadTwitterScript();
+          runtime.widgets?.load(root);
+          button.remove();
+          if (status) status.textContent = 'Interactive post loaded.';
+        } catch {
+          button.disabled = false;
+          button.removeAttribute('aria-busy');
+          if (status) {
+            status.textContent = 'Unable to load. Use View original instead.';
+          }
+        }
+      });
+    });
+</script>

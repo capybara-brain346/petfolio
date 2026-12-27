@@ -1,0 +1,51 @@
+{
+  "name": "petfolio",
+  "type": "module",
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "test": "node --test scripts/*.test.mjs src/components/blog-visuals/*.test.mjs",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "husky",
+    "preview": "astro preview",
+    "astro": "astro"
+  },
+  "dependencies": {
+    "@astrojs/mdx": "^8.1.6",
+    "@astrojs/rss": "^4.0.20",
+    "@astrojs/sitemap": "^3.7.7",
+    "@fontsource/ibm-plex-sans": "^5.3.0",
+    "@fontsource/momo-trust-display": "^5.3.0",
+    "@iconify-json/ri": "^1.2.10",
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^7.4.14",
+    "astro-icon": "^1.2.0",
+    "sharp": "^0.35.6",
+    "tailwindcss": "^4.3.5",
+    "trazo-stickers": "^0.6.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "eslint-plugin-astro": "^1.7.0",
+    "globals": "^16.5.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^16.4.0",
+    "prettier": "^3.10.2",
+    "prettier-plugin-astro": "^0.14.1",
+    "typescript-eslint": "^8.74.0"
+  },
+  "lint-staged": {
+    "*.{js,mjs,cjs,ts,astro}": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{css,json,md,mdx}": "prettier --write"
+  }
+}

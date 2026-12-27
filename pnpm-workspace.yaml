@@ -1,0 +1,10 @@
+allowBuilds:
+  esbuild: false
+  sharp: false
+
+# svgo 4.1.0 (used by astro and astro-icon) still pins vulnerable releases of
+# these packages. Remove the overrides when svgo accepts css-what >=8.1.0.
+overrides:
+  css-select@<7: ^7.0.0
+  css-what@<8.1.0: ^8.1.0
+  domutils@<4.1.0: ^4.1.0

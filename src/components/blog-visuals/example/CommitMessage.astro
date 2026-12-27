@@ -1,0 +1,204 @@
+---
+import VizFrame from './VizFrame.astro';
+import { commit } from './scenes';
+
+const last = commit.messages.length - 1;
+---
+
+<VizFrame
+  name="commit"
+  label="A commit message"
+  caption="Three messages leave the reader to guess. The last one says what changed and why it matters."
+  summary={`The change: ${commit.change} Three commit messages are crossed out: ${commit.messages
+    .slice(0, last)
+    .map((item) => `"${item.text}"`)
+    .join(', ')}. The message that stays is: "${commit.messages[last].text}"`}
+  steps={commit.messages.map((item) => item.kind)}
+>
+  <div class="commit" data-step="0">
+    <div class="change">{commit.change}</div>
+
+    <div class="answers">
+      {
+        commit.messages.map((item, index) => (
+          <span
+            class="answer"
+            data-answer={index}
+            data-final={index === last ? '' : undefined}
+          >
+            <span class="quote">
+              <span class="text">“{item.text}”</span>
+              {index === last && (
+                <svg class="tick" viewBox="0 0 24 24">
+                  <path d="M4 12.5 L9.5 18 L20 6.5" />
+                </svg>
+              )}
+            </span>
+            <span class="kind">{item.kind}</span>
+          </span>
+        ))
+      }
+    </div>
+  </div>
+</VizFrame>
+
+<script>
+  import { runTimeline } from './viz-runtime';
+
+  const { stepMs, finalMs } = import.meta.env.PUBLIC_EXAMPLE_VIZ_TIMINGS;
+
+  document
+    .querySelectorAll<HTMLElement>('[data-viz="commit"]')
+    .forEach((root) => {
+      const stage = root.querySelector<HTMLElement>('.commit')!;
+      const count = stage.querySelectorAll('[data-answer]').length;
+
+      runTimeline(root, {
+        count,
+        duration: (index) => (index === count - 1 ? finalMs : stepMs),
+        render: (index, instant) => {
+          stage.toggleAttribute('data-instant', instant);
+          stage.dataset.step = String(index);
+        },
+      });
+    });
+</script>
+
+<style>
+  .commit {
+    --ease: cubic-bezier(0.65, 0, 0.35, 1);
+
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    align-items: center;
+    gap: 1.5rem;
+    min-height: 12rem;
+  }
+
+  .change {
+    padding-right: 1.5rem;
+    border-right: 1px solid var(--color-viz-line);
+    font-size: var(--text-sm);
+    line-height: var(--leading-normal);
+  }
+
+  .answers {
+    display: grid;
+  }
+
+  .answer {
+    grid-area: 1 / 1;
+    display: grid;
+    gap: 0.55rem;
+    align-content: center;
+    padding-left: 1.1rem;
+    border-left: 3px solid var(--color-viz-line);
+    opacity: 0;
+    transform: translateY(10px);
+    transition:
+      opacity 0.45s ease,
+      transform 0.6s var(--ease),
+      border-color 0.4s ease;
+    pointer-events: none;
+  }
+
+  .quote {
+    display: block;
+  }
+
+  .text {
+    color: var(--color-text);
+    font-family: var(--font-name);
+    font-size: var(--text-lg);
+    line-height: var(--leading-tight);
+    /* The strike is a background band, so it follows the text across line
+       breaks: it sweeps line one, then line two. */
+    background: linear-gradient(var(--color-annotate), var(--color-annotate))
+      no-repeat 0 58% / 0% 2.5px;
+    transition:
+      color 0.4s ease 0.75s,
+      background-size 0s linear 0.5s;
+  }
+
+  .kind {
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .tick {
+    display: inline-block;
+    width: 1.3rem;
+    height: 1.3rem;
+    margin-left: 0.4rem;
+    vertical-align: -0.15rem;
+  }
+
+  .tick path {
+    fill: none;
+    stroke: var(--color-text);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 30;
+    stroke-dashoffset: 30;
+    transition: stroke-dashoffset 0s linear 0.5s; /* reset once faded out */
+  }
+
+  /* The current answer shows; a crossed-out one draws its strike, greys out,
+     and the final one draws its tick. */
+  [data-step='0'] [data-answer='0'],
+  [data-step='1'] [data-answer='1'],
+  [data-step='2'] [data-answer='2'],
+  [data-step='3'] [data-answer='3'] {
+    opacity: 1;
+    transform: none;
+    transition-delay: 0.25s;
+  }
+
+  [data-step='3'] [data-answer='3'] .tick path {
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 0.55s var(--ease) 0.9s;
+  }
+
+  [data-step='0'] [data-answer='0'] .text,
+  [data-step='1'] [data-answer='1'] .text,
+  [data-step='2'] [data-answer='2'] .text {
+    color: var(--color-text-muted);
+    background-size: 100% 2.5px;
+    transition:
+      color 0.4s ease 0.75s,
+      background-size 0.6s var(--ease) 0.9s;
+  }
+
+  .answer[data-final] {
+    border-left-color: var(--color-text);
+  }
+
+  .answer[data-final] .kind {
+    color: var(--color-text);
+    font-weight: var(--weight-strong);
+  }
+
+  .commit[data-instant] *,
+  .commit[data-instant] .tick path {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+  }
+
+  @media (max-width: 600px) {
+    .commit {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.25rem;
+    }
+
+    .change {
+      padding: 0 0 1.25rem;
+      border-right: 0;
+      border-bottom: 1px solid var(--color-viz-line);
+    }
+
+    .answers {
+      min-height: 7rem;
+    }
+  }
+</style>

@@ -1,0 +1,43 @@
+---
+title: 'Getting Started'
+description: 'How to make this template yours: edit your data, add posts and projects, and set the site URL.'
+date: '2026-01-10'
+tags: ['guide']
+---
+
+This site is a template. Change the files below, and it becomes your portfolio.
+
+## Your data
+
+Edit `src/data/data.ts`. It holds your name, links, work experience, products, skills, and stickers.
+
+Each company in `experiences` needs a sticker in `stickers.work`. Each project page needs one in `stickers.projects`. The build stops if one is missing.
+
+## Posts
+
+Add a `.md` or `.mdx` file to `src/content/blog/`. The file name is the URL, so use lowercase words with hyphens.
+
+```yaml
+---
+title: 'My First Post'
+description: 'One sentence that says what the post is about.'
+date: '2026-02-01'
+tags: ['notes']
+---
+```
+
+Set `draft: true` to keep a post out of the site.
+
+## Projects
+
+Add a file to `src/content/projects/`. A project has a `title`, a `description`, and a `date`. It can also have `links`, `skills`, and `impact` numbers. Then add a sticker for it, with the file name as the key.
+
+## Site settings
+
+Open `astro.config.mjs`:
+
+- `SITE_URL`: the address of your site. Feeds, sitemap, and social cards use it.
+- `PUBLIC_GA_MEASUREMENT_ID`: set it to turn on Google Analytics. Empty means no analytics.
+- `PUBLIC_AGENT_USAGE_URL`: set it to show the Tokens section on the homepage. Empty means no section.
+
+If you set one of the last two, update `src/pages/privacy.astro` too.

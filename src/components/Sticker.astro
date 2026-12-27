@@ -1,0 +1,145 @@
+---
+import { findSticker, toSvgString } from 'trazo-stickers/svg';
+
+type Motion = 'wiggle' | 'hop' | 'jiggle' | 'fly';
+
+interface Props {
+  [attr: string]: unknown;
+  id: string;
+  size: number;
+  rotate?: number;
+  motion?: Motion;
+  class?: string;
+}
+
+// rest carries the parent's scoped-style attribute, so the page's CSS
+// can position the sticker.
+const { id, size, rotate = 0, motion, class: className, ...rest } = Astro.props;
+
+const sticker = findSticker(id);
+if (!sticker) throw new Error(`Unknown trazo sticker: ${id}`);
+
+// Decoration only: rendered at build time, no client JavaScript.
+const svg = toSvgString(sticker, { size, rotate });
+---
+
+<span
+  {...rest}
+  class:list={['sticker', className]}
+  data-motion={motion}
+  data-sticker={id}
+  aria-hidden="true"
+  set:html={svg}
+/>
+
+<style>
+  .sticker {
+    display: inline-flex;
+    flex: none;
+    line-height: 0;
+    user-select: none;
+    transform-origin: 50% 100%;
+  }
+
+  /* A sticker after a page or section title sits on its middle line. */
+  :global(h1) > .sticker,
+  :global(h2) > .sticker {
+    margin-inline-start: 0.35em;
+    vertical-align: middle;
+  }
+
+  /* Hover motions. A "fly" sticker also moves when its parent (a link)
+     is hovered, so the whole link row triggers it. */
+  .sticker[data-motion='wiggle']:hover {
+    animation: sticker-wiggle 0.6s ease-in-out;
+  }
+
+  .sticker[data-motion='hop']:hover {
+    animation: sticker-hop 0.7s ease-out;
+  }
+
+  .sticker[data-motion='jiggle']:hover {
+    animation: sticker-jiggle 0.8s ease-in-out infinite;
+  }
+
+  .sticker[data-motion='fly']:hover,
+  :global(:hover) > .sticker[data-motion='fly'] {
+    animation: sticker-fly 0.7s ease-in-out infinite alternate;
+  }
+
+  @keyframes sticker-wiggle {
+    0%,
+    100% {
+      rotate: 0deg;
+    }
+    20% {
+      rotate: -12deg;
+    }
+    40% {
+      rotate: 10deg;
+    }
+    60% {
+      rotate: -6deg;
+    }
+    80% {
+      rotate: 3deg;
+    }
+  }
+
+  @keyframes sticker-hop {
+    0%,
+    100% {
+      translate: 0 0;
+      scale: 1 1;
+    }
+    15% {
+      translate: 0 0;
+      scale: 1.12 0.85;
+    }
+    45% {
+      translate: 0 -10px;
+      scale: 0.92 1.1;
+    }
+    75% {
+      translate: 0 0;
+      scale: 1.06 0.94;
+    }
+  }
+
+  @keyframes sticker-jiggle {
+    0%,
+    100% {
+      rotate: 0deg;
+      scale: 1 1;
+    }
+    25% {
+      rotate: -8deg;
+      scale: 1.08 0.94;
+    }
+    50% {
+      rotate: 0deg;
+      scale: 0.95 1.08;
+    }
+    75% {
+      rotate: 8deg;
+      scale: 1.08 0.94;
+    }
+  }
+
+  @keyframes sticker-fly {
+    from {
+      translate: 2px -2px;
+      rotate: 0deg;
+    }
+    to {
+      translate: 5px -6px;
+      rotate: -6deg;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sticker[data-motion] {
+      animation: none !important;
+    }
+  }
+</style>

@@ -1,0 +1,195 @@
+---
+// Shows the homepage rows in its slot (one <ul>) in pages of `size` rows,
+// with two arrows in the line below. The list stays one <ul>: CSS puts each
+// page in a grid column and moves the columns sideways. Phones, and browsers
+// with no JavaScript, show the full list and no arrows.
+interface Props {
+  label: string;
+  count: number;
+  size: number;
+}
+
+const { label, count, size } = Astro.props;
+const pages = Math.ceil(count / size);
+---
+
+{
+  pages > 1 ? (
+    <div
+      class="pager"
+      style={`--pager-size: ${size}`}
+      data-pager
+      data-pager-size={size}
+      data-pager-pages={pages}
+    >
+      <div class="pager-view">
+        <slot />
+      </div>
+      <div class="pager-nav" role="group" aria-label={`${label} pages`}>
+        <button
+          type="button"
+          class="tap-target"
+          aria-label="Previous page"
+          aria-disabled="true"
+          data-pager-step="-1"
+        >
+          <span aria-hidden="true">←</span>
+        </button>
+        <button
+          type="button"
+          class="tap-target"
+          aria-label="Next page"
+          aria-disabled="false"
+          data-pager-step="1"
+        >
+          <span aria-hidden="true">→</span>
+        </button>
+        <span class="sr-only" role="status" data-pager-status />
+      </div>
+    </div>
+  ) : (
+    <slot />
+  )
+}
+
+<script>
+  const pagedMedia = window.matchMedia(import.meta.env.PUBLIC_HOME_PAGER_MEDIA);
+
+  for (const pager of document.querySelectorAll<HTMLElement>('[data-pager]')) {
+    const size = Number(pager.dataset.pagerSize);
+    const pages = Number(pager.dataset.pagerPages);
+    const rows = [...pager.querySelectorAll<HTMLElement>('.pager-view li')];
+    const status = pager.querySelector<HTMLElement>('[data-pager-status]')!;
+    const buttons = [
+      ...pager.querySelectorAll<HTMLButtonElement>('[data-pager-step]'),
+    ];
+    let page = 0;
+
+    const isPage = (index: number) => index >= 0 && index < pages;
+    const target = (button: HTMLButtonElement) =>
+      page + Number(button.dataset.pagerStep);
+
+    // Rows on other pages are inert, so Tab and screen readers skip them.
+    const render = () => {
+      pager.style.setProperty('--pager-page', String(page));
+
+      rows.forEach((row, index) => {
+        row.inert = pagedMedia.matches && Math.floor(index / size) !== page;
+      });
+
+      // aria-disabled, not disabled: a disabled button drops keyboard focus.
+      for (const button of buttons) {
+        button.setAttribute('aria-disabled', String(!isPage(target(button))));
+      }
+    };
+
+    for (const button of buttons) {
+      button.addEventListener('click', () => {
+        const next = target(button);
+
+        if (!isPage(next)) return;
+
+        page = next;
+        render();
+        status.textContent = `Page ${page + 1} of ${pages}`;
+      });
+    }
+
+    // Browser Forward can open the detail of a row on another page. Go to that
+    // page with no motion: the panel measures the row to draw its branches.
+    pager.addEventListener('detail:open', (event) => {
+      const index = rows.findIndex((row) => row.contains(event.target as Node));
+      const next = Math.floor(index / size);
+
+      if (index < 0 || next === page) return;
+
+      page = next;
+      pager.classList.add('is-instant');
+      render();
+      void pager.offsetWidth;
+      pager.classList.remove('is-instant');
+    });
+
+    pagedMedia.addEventListener('change', render);
+    render();
+  }
+</script>
+
+<style>
+  .pager-nav {
+    display: none;
+  }
+
+  /* Keep the width in step with PUBLIC_HOME_PAGER_MEDIA. */
+  @media (min-width: 601px) and (scripting: enabled) {
+    .pager {
+      --pager-gap: 2rem;
+      --pager-duration: 650ms;
+      --pager-ease: cubic-bezier(0.45, 0, 0.15, 1);
+    }
+
+    /* clip, not hidden: a hidden box can still scroll to a focused row. */
+    .pager-view {
+      overflow: clip;
+      overflow-clip-margin: 4px; /* room for the focus ring */
+    }
+
+    /* Every page has `size` grid rows, so a short last page keeps the height
+       and the arrows do not move. */
+    .pager-view > :global(ul) {
+      display: grid;
+      grid-template-rows: repeat(var(--pager-size), auto);
+      grid-auto-flow: column;
+      grid-auto-columns: 100%;
+      column-gap: var(--pager-gap);
+      transform: translateX(
+        calc(var(--pager-page, 0) * (-100% - var(--pager-gap)))
+      );
+      transition: transform var(--pager-duration) var(--pager-ease);
+    }
+
+    /* The page that leaves fades, so the clipped edge does not show. */
+    .pager-view :global(li) {
+      min-width: 0;
+      transition: opacity var(--pager-duration) var(--pager-ease);
+    }
+
+    .pager-view :global(li[inert]) {
+      opacity: 0;
+    }
+
+    .pager.is-instant :global(:is(ul, li)) {
+      transition: none;
+    }
+
+    .pager-nav {
+      display: flex;
+      gap: 0.75rem;
+      margin-top: var(--home-row-gap);
+      font-size: var(--home-text);
+      line-height: var(--leading-snug);
+    }
+
+    .pager-nav button {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--color-text-muted);
+      font: inherit;
+      cursor: pointer;
+      transition:
+        color var(--duration-fast) ease,
+        opacity var(--duration-fast) ease;
+    }
+
+    .pager-nav button:hover {
+      color: var(--color-text);
+    }
+
+    .pager-nav button[aria-disabled='true'] {
+      color: var(--color-text-muted);
+      opacity: 0.35;
+      cursor: default;
+    }
+  }
+</style>

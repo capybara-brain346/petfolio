@@ -1,0 +1,55 @@
+---
+import BlogPostLayout from '@layouts/BlogPostLayout.astro';
+import BlogImage from '@components/BlogImage.astro';
+import LinkedInEmbed from '@components/LinkedInEmbed.astro';
+import YouTube from '@components/YouTube.astro';
+import TwitterEmbed from '@components/TwitterEmbed.astro';
+import { getCollection, render, type CollectionEntry } from 'astro:content';
+import { readingTime, visibleBlogPosts } from '@lib/collections';
+import { relatedPosts } from '@lib/related-posts';
+
+interface Props {
+  post: CollectionEntry<'blog'>;
+  related: { slug: string; title: string }[];
+}
+
+export async function getStaticPaths() {
+  const posts = visibleBlogPosts(await getCollection('blog'));
+  return posts.map((post) => ({
+    params: { slug: post.id },
+    props: {
+      post,
+      related: relatedPosts(
+        post,
+        posts,
+        import.meta.env.PUBLIC_RELATED_POST_COUNT,
+      ).map(({ id, data }) => ({ slug: id, title: data.title })),
+    },
+  }));
+}
+
+const { post, related } = Astro.props as Props;
+if (!post || post.data.hidden || post.data.draft) {
+  return Astro.redirect('/404');
+}
+const { Content, headings } = await render(post);
+---
+
+<BlogPostLayout
+  title={post.data.title}
+  description={post.data.description}
+  date={post.data.date}
+  updated={post.data.updated}
+  tags={post.data.tags}
+  author={post.data.author}
+  image={post.data.image}
+  readingTime={readingTime(post)}
+  slug={post.id}
+  headings={headings}
+  sources={post.data.sources}
+  relatedPosts={related}
+>
+  <Content
+    components={{ YouTube, TwitterEmbed, LinkedInEmbed, img: BlogImage }}
+  />
+</BlogPostLayout>

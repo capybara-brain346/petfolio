@@ -1,0 +1,64 @@
+---
+import BaseLayout from '@layouts/BaseLayout.astro';
+import BackLink from '@components/BackLink.astro';
+import Sticker from '@components/Sticker.astro';
+import { profile, stickers } from '@data/data';
+
+// This text is true for the template defaults. Change it when you change them.
+// - PUBLIC_GA_MEASUREMENT_ID (astro.config.mjs) set: say that every page loads
+//   Google Analytics, which receives page views and device and browser data,
+//   and can set cookies.
+// - PUBLIC_AGENT_USAGE_URL set: say that the homepage makes the browser request
+//   that host (for example whatclankers.dev) for your token usage.
+// Also add what your host logs or injects.
+---
+
+<BaseLayout
+  title="Privacy"
+  description="What data this website collects, which services receive it, and why."
+>
+  <BackLink href="/" label="Back to home" />
+  <header class="page-header">
+    <h1>Privacy<Sticker {...stickers.privacy} /></h1>
+    <p class="lede">
+      This is a personal website. This page lists what data it collects and
+      which services receive it.
+    </p>
+  </header>
+
+  <section class="section" aria-labelledby="analytics-heading">
+    <h2 id="analytics-heading" class="section-label">Analytics and cookies</h2>
+    <p>
+      This website runs no analytics and no visitor counter, and it sets no
+      cookies. The company that hosts it can keep standard server logs.
+    </p>
+  </section>
+
+  <section class="section" aria-labelledby="third-party-heading">
+    <h2 id="third-party-heading" class="section-label">Third-party content</h2>
+    <p>
+      A blog post can embed content from YouTube, X, or LinkedIn. Your browser
+      contacts these services only on pages that have an embed, and they can set
+      their own cookies.
+    </p>
+  </section>
+
+  <section class="section" aria-labelledby="contact-heading">
+    <h2 id="contact-heading" class="section-label">Contact</h2>
+    <p>
+      For questions or to ask for data to be removed, email <a
+        href={`mailto:${profile.email}`}>{profile.email}</a
+      >.
+    </p>
+  </section>
+</BaseLayout>
+
+<style>
+  .section-label {
+    margin: 0 0 var(--space-head);
+  }
+
+  p {
+    margin: 0 0 0.75rem;
+  }
+</style>

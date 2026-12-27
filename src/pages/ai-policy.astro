@@ -1,0 +1,102 @@
+---
+import BaseLayout from '@layouts/BaseLayout.astro';
+import BackLink from '@components/BackLink.astro';
+import Sticker from '@components/Sticker.astro';
+import { profile, stickers } from '@data/data';
+
+const contentSignal = import.meta.env.PUBLIC_CONTENT_SIGNAL as string;
+const retrievalBots = import.meta.env.PUBLIC_AI_RETRIEVAL_BOTS as string[];
+const trainingBots = import.meta.env.PUBLIC_AI_TRAINING_BOTS as string[];
+const trainingPolicyToken = import.meta.env
+  .PUBLIC_AI_TRAINING_POLICY_TOKEN as string;
+---
+
+<BaseLayout
+  title="AI policy"
+  description="How AI agents and crawlers may use the content on this website."
+>
+  <BackLink href="/" label="Back to home" />
+  <header class="page-header">
+    <h1>AI policy<Sticker {...stickers.aiPolicy} /></h1>
+    <p class="lede">
+      This page tells AI agents and crawlers what they can do with the content
+      on this website. <a href="/robots.txt">robots.txt</a> and the <a
+        href="/.well-known/agent-card.json">agent card</a
+      > state the same policy in machine-readable form.
+    </p>
+  </header>
+
+  <section class="section" aria-labelledby="permitted-heading">
+    <h2 id="permitted-heading" class="section-label">Permitted</h2>
+    <ul>
+      <li>Fetch and index public pages, and follow links.</li>
+      <li>
+        Read <a href="/llms.txt">/llms.txt</a>, <a href="/llms-full.txt"
+          >/llms-full.txt</a
+        >, <a href="/index.md">/index.md</a>, and the Markdown copy of each blog
+        post (add <code>.md</code> to the post URL).
+      </li>
+      <li>
+        Quote content in answers, if the summary links back to the source page.
+      </li>
+      <li>
+        These search and retrieval agents are explicitly allowed: {
+          retrievalBots.join(', ')
+        }.
+      </li>
+      <li>
+        Use this content to train a model. These training crawlers are
+        explicitly allowed: {trainingBots.join(', ')}.
+      </li>
+      <li>
+        robots.txt also allows the shared training-preference token <code
+          >{trainingPolicyToken}</code
+        > (IETF AI Preferences). This covers every provider that honors it.
+      </li>
+    </ul>
+  </section>
+
+  <section class="section" aria-labelledby="signal-heading">
+    <h2 id="signal-heading" class="section-label">Content signal</h2>
+    <p>
+      robots.txt declares <code>Content-Signal: {contentSignal}</code>.
+    </p>
+  </section>
+
+  <section class="section" aria-labelledby="instructions-heading">
+    <h2 id="instructions-heading" class="section-label">
+      No hidden instructions
+    </h2>
+    <p>
+      Nothing on this site is a command to an agent, and no page contains hidden
+      instructions.
+    </p>
+  </section>
+
+  <section class="section" aria-labelledby="contact-heading">
+    <h2 id="contact-heading" class="section-label">Contact</h2>
+    <p>
+      For questions about this policy, email <a href={`mailto:${profile.email}`}
+        >{profile.email}</a
+      >.
+    </p>
+  </section>
+</BaseLayout>
+
+<style>
+  .section-label {
+    margin: 0 0 var(--space-head);
+  }
+
+  p {
+    margin: 0 0 0.75rem;
+  }
+
+  ul {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding-left: 1.25rem;
+  }
+</style>

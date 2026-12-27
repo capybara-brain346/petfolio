@@ -1,0 +1,127 @@
+---
+import BaseLayout from '@layouts/BaseLayout.astro';
+import BackLink from '@components/BackLink.astro';
+import Sticker from '@components/Sticker.astro';
+import { profile, stickers } from '@data/data';
+import { getCollection } from 'astro:content';
+import {
+  formatShortDate,
+  siteOrigin,
+  sortedByDateDesc,
+  visibleBlogPosts,
+} from '@lib/collections';
+import { personId } from '@lib/person-schema';
+
+const sortedPosts = sortedByDateDesc(
+  visibleBlogPosts(await getCollection('blog')),
+);
+
+const title = 'Blog';
+const description = `Notes on software engineering by ${profile.name}.`;
+const origin = siteOrigin(Astro.site);
+const blogUrl = new URL('/blog', origin).toString();
+const jsonLd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    '@id': `${blogUrl}#collection`,
+    url: blogUrl,
+    name: title,
+    description,
+    isPartOf: { '@id': `${origin}/#website` },
+    author: { '@id': personId(origin) },
+    mainEntity: {
+      '@type': 'ItemList',
+      itemListElement: sortedPosts.map((post, index) => ({
+        '@type': 'ListItem',
+        position: index + 1,
+        url: new URL(`/blog/${post.id}`, origin).toString(),
+        name: post.data.title,
+      })),
+    },
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      {
+        '@type': 'ListItem',
+        position: 1,
+        name: 'Home',
+        item: new URL('/', origin).toString(),
+      },
+      { '@type': 'ListItem', position: 2, name: title, item: blogUrl },
+    ],
+  },
+];
+---
+
+<BaseLayout title={title} description={description} jsonLd={jsonLd}>
+  <BackLink href="/" label="Back to home" />
+  <header class="rule-head">
+    <h1>Blog<Sticker {...stickers.blogIndex} /></h1>
+    <p class="rule-head-note">Notes on software and engineering</p>
+  </header>
+
+  <section class="section" aria-label="Blog posts">
+    <div class="section-head">
+      <a
+        class="action-link"
+        href="/rss.xml"
+        aria-label="Subscribe to the blog via RSS"
+      >
+        RSS <span aria-hidden="true">→</span>
+      </a>
+    </div>
+
+    {
+      sortedPosts.length === 0 ? (
+        <p class="empty-state">No posts yet.</p>
+      ) : (
+        <ul class="entry-list">
+          {sortedPosts.map((post) => (
+            <li>
+              <a
+                class="entry"
+                href={`/blog/${post.id}`}
+                data-astro-prefetch="hover"
+              >
+                <h2 class="entry-title">{post.data.title}</h2>
+                <time
+                  class="entry-meta"
+                  datetime={post.data.date.toISOString()}
+                >
+                  {formatShortDate(post.data.date)}
+                </time>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )
+    }
+  </section>
+</BaseLayout>
+
+<style>
+  /* Only the RSS link sits in the head, so keep it on the right. */
+  .section-head {
+    justify-content: flex-end;
+  }
+
+  /* Post titles in the homepage row weight, not bold. */
+  .entry-title {
+    font-weight: var(--weight-body);
+  }
+
+  /* Phones have no room on the rule for the cat beside the note. */
+  @media (max-width: 600px) {
+    .rule-head h1 > :global(.sticker) {
+      display: none;
+    }
+  }
+
+  .empty-state {
+    margin: 0;
+    color: var(--color-text-muted);
+  }
+</style>

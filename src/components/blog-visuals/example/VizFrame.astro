@@ -1,0 +1,266 @@
+---
+/**
+ * Card shell for one explainer visual: a progress ring and a hand-drawn
+ * underlined label, the animated stage, step dashes or a replay button, and
+ * a caption. The stage is hidden from screen readers; `summary` says the
+ * same thing in words.
+ */
+interface Props {
+  name: string;
+  label: string;
+  caption: string;
+  summary: string;
+  steps?: string[];
+  replay?: boolean;
+}
+
+const {
+  name,
+  label,
+  caption,
+  summary,
+  steps = [],
+  replay = false,
+} = Astro.props;
+---
+
+<figure class="viz-frame" data-viz={name}>
+  <div class="card">
+    <div class="head">
+      <svg
+        class="viz-ring"
+        viewBox="0 0 20 20"
+        aria-hidden="true"
+        data-viz-ring
+      >
+        <circle class="track" cx="10" cy="10" r="8"></circle>
+        <circle class="arc" cx="10" cy="10" r="8" pathLength="1"></circle>
+      </svg>
+      <span class="label">
+        {label}
+        <svg
+          class="viz-underline"
+          viewBox="0 0 100 8"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path d="M1 5.6 C 22 3.2, 46 6.6, 70 4.4 S 94 4.6, 99 3.2"></path>
+        </svg>
+      </span>
+    </div>
+
+    <div class="stage" aria-hidden="true">
+      <slot />
+    </div>
+
+    {
+      (steps.length > 1 || replay) && (
+        <div class="foot">
+          {steps.length > 1 && (
+            <div class="dashes">
+              {steps.map((step, index) => (
+                <button
+                  type="button"
+                  data-viz-step={index}
+                  aria-current={index === 0 ? 'step' : 'false'}
+                  aria-label={`Show step ${index + 1}: ${step}`}
+                />
+              ))}
+            </div>
+          )}
+          {replay && (
+            <button type="button" class="replay" data-viz-replay>
+              Replay
+            </button>
+          )}
+        </div>
+      )
+    }
+  </div>
+  <p class="sr-only">{summary}</p>
+  <figcaption>{caption}</figcaption>
+</figure>
+
+<style>
+  .viz-frame {
+    margin: 2.5rem 0;
+  }
+
+  .card {
+    position: relative;
+    padding: 1.25rem 1.5rem 1.1rem;
+    background: var(--color-viz-surface);
+    border-radius: var(--radius-surface);
+    overflow: hidden;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    margin-bottom: 1.25rem;
+  }
+
+  .viz-ring {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    transform: rotate(-90deg);
+  }
+
+  .viz-ring circle {
+    fill: none;
+    stroke-width: 2.25;
+  }
+
+  .viz-ring .track {
+    stroke: var(--color-viz-line);
+  }
+
+  .viz-ring .arc {
+    stroke: var(--color-annotate);
+    stroke-linecap: round;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0.88;
+  }
+
+  .viz-ring.is-running .arc {
+    animation: ring-fill var(--viz-step-ms, 3s) linear forwards;
+  }
+
+  .viz-ring.is-full .arc {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+
+  .viz-frame[data-paused] .viz-ring .arc {
+    animation-play-state: paused;
+  }
+
+  @keyframes ring-fill {
+    from {
+      stroke-dashoffset: 1;
+    }
+
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  .label {
+    position: relative;
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-regular);
+    line-height: var(--leading-snug);
+  }
+
+  .viz-underline {
+    position: absolute;
+    left: -4%;
+    bottom: -0.55rem;
+    width: 108%;
+    height: 8px;
+    overflow: visible;
+  }
+
+  .viz-underline path {
+    fill: none;
+    stroke: var(--color-annotate);
+    stroke-width: 2;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+    stroke-dasharray: 400;
+    stroke-dashoffset: 400;
+    transition: stroke-dashoffset 1.1s cubic-bezier(0.65, 0, 0.35, 1) 0.2s;
+  }
+
+  .viz-frame[data-inview] .viz-underline path {
+    stroke-dashoffset: 0;
+  }
+
+  .stage {
+    position: relative;
+  }
+
+  .foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 1.25rem;
+  }
+
+  .dashes {
+    display: flex;
+    gap: 0.35rem;
+  }
+
+  .dashes button {
+    width: 36px;
+    height: 24px;
+    padding: 0;
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+
+  .dashes button::before {
+    content: '';
+    display: block;
+    height: 3px;
+    background: var(--color-viz-line);
+    border-radius: 2px;
+    transition: background-color 0.3s ease;
+  }
+
+  .dashes button[aria-current='step']::before {
+    background: var(--color-text-muted);
+  }
+
+  .dashes button:hover::before,
+  .dashes button:focus-visible::before {
+    background: var(--color-text);
+  }
+
+  .replay {
+    margin-left: auto;
+    padding: 0.3rem 0.75rem;
+    color: var(--color-text-muted);
+    background: var(--color-bg);
+    border: 1px solid var(--color-viz-line);
+    border-radius: var(--radius-control);
+    font: inherit;
+    font-size: var(--text-xs);
+    cursor: pointer;
+    transition:
+      color var(--duration-fast) ease,
+      border-color var(--duration-fast) ease;
+  }
+
+  .replay:hover,
+  .replay:focus-visible {
+    color: var(--color-text);
+    border-color: var(--color-text-muted);
+  }
+
+  figcaption {
+    margin-top: 0.9rem;
+    padding: 0 1rem;
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+    line-height: var(--leading-normal);
+    text-align: center;
+  }
+
+  @media (max-width: 600px) {
+    .card {
+      padding: 1rem 1rem 0.9rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .viz-underline path {
+      transition: none;
+    }
+  }
+</style>

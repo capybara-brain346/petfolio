@@ -1,0 +1,73 @@
+---
+// A row of icon-only outbound links: project pages and the homepage panel.
+// is:inline puts each icon's full SVG in place. The sprite mode would point
+// later copies at the first one, which can be inside an inert <template>.
+import { Icon } from 'astro-icon/components';
+import { iconColors } from '@data/data';
+import type { IconLink } from '@lib/detail-articles';
+
+interface Props {
+  links: IconLink[];
+  class?: string;
+}
+
+const { links, class: className } = Astro.props;
+const size = import.meta.env.PUBLIC_LINK_ICON_SIZE;
+---
+
+{
+  links.length > 0 && (
+    <ul
+      class:list={['icon-links', className]}
+      style={`--icon-link-size: ${size}px`}
+    >
+      {links.map((link) => (
+        <li>
+          <a
+            class="tap-target"
+            href={link.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`${link.label} (opens in a new tab)`}
+            title={link.label}
+            style={
+              iconColors[link.icon] && `--icon-color: ${iconColors[link.icon]}`
+            }
+          >
+            <Icon is:inline name={link.icon} size={size} aria-hidden="true" />
+          </a>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+<style>
+  /* The tap boxes are 28px; pull the row left so the first glyph lines up
+     with the text above. */
+  .icon-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-left: calc((var(--icon-link-size) - 28px) / 2);
+    padding: 0;
+    list-style: none;
+  }
+
+  .icon-links li {
+    margin: 0;
+  }
+
+  .icon-links a {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    color: var(--icon-color, var(--color-text-muted));
+    transition: opacity var(--duration-fast) ease;
+  }
+
+  .icon-links a:hover {
+    opacity: 0.7;
+  }
+</style>

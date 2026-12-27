@@ -1,0 +1,49 @@
+---
+// Google tag (gtag.js). gtag.js blocks the main thread for 200+ ms on a phone,
+// so it loads on the first interaction or a delay after the load event, not
+// while the page becomes interactive. The queued commands keep the original
+// page-view time. BaseLayout renders this only when a measurement ID is set.
+---
+
+<script
+  define:vars={{
+    gtagLoadDelayMs: import.meta.env.PUBLIC_GTAG_LOAD_DELAY_MS,
+    gaMeasurementId: import.meta.env.PUBLIC_GA_MEASUREMENT_ID,
+  }}
+>
+  window.dataLayer = window.dataLayer || [];
+  function gtag() {
+    // eslint-disable-next-line prefer-rest-params
+    dataLayer.push(arguments);
+  }
+  gtag('js', new Date());
+  gtag('config', gaMeasurementId);
+
+  const interactionEvents = ['pointerdown', 'keydown', 'scroll'];
+  let gtagLoaded = false;
+
+  function loadGtag() {
+    if (gtagLoaded) return;
+    gtagLoaded = true;
+
+    for (const type of interactionEvents) {
+      window.removeEventListener(type, loadGtag);
+    }
+
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = `https://www.googletagmanager.com/gtag/js?id=${gaMeasurementId}`;
+    document.head.appendChild(script);
+  }
+
+  function scheduleGtag() {
+    setTimeout(loadGtag, gtagLoadDelayMs);
+  }
+
+  for (const type of interactionEvents) {
+    window.addEventListener(type, loadGtag, { once: true, passive: true });
+  }
+
+  if (document.readyState === 'complete') scheduleGtag();
+  else window.addEventListener('load', scheduleGtag, { once: true });
+</script>

@@ -1,0 +1,820 @@
+---
+// The homepage detail panel. A Work, Software, or Writing row opens its
+// detail here: on wide screens the page (.detail-cover) moves left like a
+// book cover, the panel opens beside it, and branches join the row to the
+// panel. On narrow screens the panel swaps in for the page; Writing rows
+// (data-detail-wide) open their post page there instead. Each detail is
+// an inert <template>, so its images and embeds load only when it opens.
+import DetailArticle from '@components/DetailArticle.astro';
+import BlogImage from '@components/BlogImage.astro';
+import YouTube from '@components/YouTube.astro';
+import type { Experience } from '@data/data';
+import IconLinks from '@components/IconLinks.astro';
+import {
+  postArticle,
+  projectArticle,
+  workArticle,
+  workProjectLinks,
+} from '@lib/detail-articles';
+import { getEditorialImage } from '@lib/editorial-images';
+import { firstParagraphHtml } from '@lib/post-preview';
+import { render, type CollectionEntry } from 'astro:content';
+
+export type DetailItem = { id: string } & (
+  | { kind: 'experience'; experience: Experience }
+  | { kind: 'project'; project: CollectionEntry<'projects'> }
+  | { kind: 'post'; post: CollectionEntry<'blog'> }
+);
+
+interface Props {
+  items: DetailItem[];
+}
+
+const { items } = Astro.props;
+
+const details = await Promise.all(
+  items.map(async (item) => ({
+    ...item,
+    Content:
+      item.kind === 'project' ? (await render(item.project)).Content : null,
+  })),
+);
+---
+
+<aside
+  id="detail-panel"
+  class="detail"
+  tabindex="-1"
+  aria-label="Details"
+  data-detail-panel
+>
+  <div class="detail-card">
+    <div class="detail-bar">
+      <button type="button" class="detail-close" aria-label="Close details">
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="M6 6l12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="detail-body"></div>
+  </div>
+</aside>
+
+<svg class="detail-branches" aria-hidden="true" focusable="false"></svg>
+
+{
+  details.map((item) => (
+    <template id={item.id}>
+      {item.kind === 'experience' && (
+        <DetailArticle
+          article={workArticle(item.experience)}
+          branchTarget={item.experience.projects.length === 0}
+          compact
+        >
+          {item.experience.projects.map((project) => (
+            <section class="work-project">
+              <div class="work-project-head">
+                <h2 data-branch>{project.name}</h2>
+                <IconLinks links={workProjectLinks(project)} />
+              </div>
+              <p class="work-project-summary">{project.summary}</p>
+              <ul>
+                {project.details.map((detail) => (
+                  <li set:html={detail} />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </DetailArticle>
+      )}
+      {item.kind === 'project' && item.Content && (
+        <DetailArticle
+          article={projectArticle(item.project)}
+          branchTarget
+          compact
+        >
+          <item.Content components={{ YouTube, img: BlogImage }} />
+        </DetailArticle>
+      )}
+      {item.kind === 'post' && (
+        <DetailArticle article={postArticle(item.post)} branchTarget compact>
+          {getEditorialImage(item.post.data.image) && (
+            <BlogImage
+              src={getEditorialImage(item.post.data.image)!}
+              alt={`${item.post.data.title} preview image`}
+            />
+          )}
+          <div
+            class="post-excerpt"
+            set:html={firstParagraphHtml(item.post.body ?? '')}
+          />
+          <a class="post-cta" href={`/blog/${item.post.id}`}>
+            Read the full post
+            <span class="post-cta-arrow" aria-hidden="true">
+              →
+            </span>
+          </a>
+        </DetailArticle>
+      )}
+    </template>
+  ))
+}
+
+<script>
+  import { branchPath, edgeMiddle } from '@lib/detail-branches';
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const sideMedia = window.matchMedia(import.meta.env.PUBLIC_DETAIL_SIDE_MEDIA);
+  const stagger = import.meta.env.PUBLIC_DETAIL_BRANCH_STAGGER_MS;
+  const settleMs = import.meta.env.PUBLIC_DETAIL_SETTLE_MS;
+  const inset = import.meta.env.PUBLIC_DETAIL_BRANCH_INSET_PX;
+
+  const root = document.documentElement;
+  const panel = document.querySelector<HTMLElement>('[data-detail-panel]')!;
+  const card = panel.querySelector<HTMLElement>('.detail-card')!;
+  const body = panel.querySelector<HTMLElement>('.detail-body')!;
+  const closeButton = panel.querySelector<HTMLButtonElement>('.detail-close')!;
+  const branches = document.querySelector<SVGSVGElement>('.detail-branches')!;
+  const cover = document.querySelector<HTMLElement>('.detail-cover')!;
+
+  interface Branch {
+    group: SVGGElement;
+    path: SVGPathElement;
+    end: SVGCircleElement;
+    target: Element;
+  }
+
+  const HISTORY_KEY = 'detailPanel';
+
+  interface OpenOptions {
+    keyboard?: boolean;
+    pushHistory?: boolean;
+  }
+
+  interface CloseOptions {
+    restoreFocus?: boolean;
+    fromPopState?: boolean;
+    // False when the click that closes the panel also navigates this tab:
+    // history.back() would race with that navigation.
+    syncHistory?: boolean;
+  }
+
+  let trigger: HTMLAnchorElement | null = null;
+  let restoreFocusOnClose = false;
+  let hasHistoryEntry = false;
+  let pendingHistoryBack = false;
+  let startDot: SVGCircleElement | null = null;
+  let drawn: Branch[] = [];
+  let frame = 0;
+
+  function baseHistoryState(): Record<string, unknown> {
+    return history.state && typeof history.state === 'object'
+      ? { ...(history.state as Record<string, unknown>) }
+      : {};
+  }
+
+  function pushPanelHistory(detailId: string) {
+    history.pushState({ ...baseHistoryState(), [HISTORY_KEY]: detailId }, '');
+    hasHistoryEntry = true;
+  }
+
+  function replacePanelHistory(detailId: string) {
+    history.replaceState(
+      { ...baseHistoryState(), [HISTORY_KEY]: detailId },
+      '',
+    );
+    hasHistoryEntry = true;
+  }
+
+  if (
+    history.state &&
+    typeof history.state === 'object' &&
+    HISTORY_KEY in history.state
+  ) {
+    const cleaned = baseHistoryState();
+    delete cleaned[HISTORY_KEY];
+    history.replaceState(cleaned, '');
+  }
+
+  // True when this click makes the browser navigate the current tab through
+  // a link that is not a detail row.
+  function willNavigateCurrentTab(target: Element, event: MouseEvent) {
+    const link = target.closest<HTMLAnchorElement | SVGAElement>('a[href]');
+
+    if (
+      !link ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      link.hasAttribute('download')
+    ) {
+      return false;
+    }
+
+    const linkTarget = link.getAttribute('target');
+
+    if (linkTarget && linkTarget.toLowerCase() !== '_self') return false;
+
+    const url = new URL(link.href, location.href);
+
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  }
+
+  function svg<K extends keyof SVGElementTagNameMap>(
+    name: K,
+    attrs: Record<string, string> = {},
+  ) {
+    const element = document.createElementNS(SVG_NS, name);
+
+    for (const [key, value] of Object.entries(attrs)) {
+      element.setAttribute(key, value);
+    }
+
+    return element;
+  }
+
+  function clearBranches() {
+    branches.classList.remove('is-drawn');
+    branches.replaceChildren();
+    startDot = null;
+    drawn = [];
+  }
+
+  // Move the branches to the row and panel as they are now. A branch whose
+  // end has scrolled out of the panel hides.
+  function layoutBranches() {
+    if (!trigger || !startDot) return;
+
+    const anchor = trigger.querySelector('.home-meta') ?? trigger;
+    const start = edgeMiddle(anchor.getBoundingClientRect(), 'right');
+    const view = card.getBoundingClientRect();
+
+    start.x += inset;
+    startDot.setAttribute('cx', String(start.x));
+    startDot.setAttribute('cy', String(start.y));
+
+    for (const branch of drawn) {
+      const end = edgeMiddle(branch.target.getBoundingClientRect(), 'left');
+
+      end.x -= inset;
+      branch.path.setAttribute('d', branchPath(start, end));
+      branch.end.setAttribute('cx', String(end.x));
+      branch.end.setAttribute('cy', String(end.y));
+      branch.group.classList.toggle(
+        'is-hidden',
+        end.y < view.top || end.y > view.bottom,
+      );
+    }
+  }
+
+  function scheduleLayout() {
+    if (frame) return;
+
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      layoutBranches();
+    });
+  }
+
+  function drawBranches() {
+    clearBranches();
+
+    if (!trigger || !sideMedia.matches) return;
+
+    startDot = svg('circle', { class: 'detail-branch-start', r: '2.5' });
+    branches.append(startDot);
+
+    drawn = [...body.querySelectorAll('[data-branch]')].map((target, index) => {
+      const group = svg('g', { style: `--delay: ${index * stagger}ms` });
+      const path = svg('path', { pathLength: '1' });
+      const end = svg('circle', { r: '2.5' });
+
+      group.append(path, end);
+      branches.append(group);
+
+      return { group, path, end, target };
+    });
+
+    layoutBranches();
+
+    // Commit the undrawn state, so the strokes transition when drawn.
+    void branches.getBoundingClientRect();
+    branches.classList.add('is-drawn');
+  }
+
+  // Run once the cover has stopped moving: branches measure final positions.
+  function afterSettle(run: () => void) {
+    if (getComputedStyle(cover).transitionDuration === '0s') {
+      run();
+      return;
+    }
+
+    let done = false;
+
+    const finish = () => {
+      if (done) return;
+      done = true;
+      cover.removeEventListener('transitionend', onEnd);
+      run();
+    };
+
+    const onEnd = (event: TransitionEvent) => {
+      if (event.target === cover && event.propertyName === 'transform') {
+        finish();
+      }
+    };
+
+    cover.addEventListener('transitionend', onEnd);
+    setTimeout(finish, settleMs);
+  }
+
+  function open(
+    row: HTMLAnchorElement,
+    { keyboard = false, pushHistory = true }: OpenOptions = {},
+  ) {
+    const detailId = row.dataset.detail ?? '';
+    const template = document.getElementById(detailId);
+
+    if (!(template instanceof HTMLTemplateElement)) return;
+
+    const wasOpen = trigger !== null;
+
+    trigger?.setAttribute('aria-expanded', 'false');
+    trigger = row;
+    restoreFocusOnClose = keyboard;
+    row.setAttribute('aria-expanded', 'true');
+    // RowPager shows the page that holds the row.
+    row.dispatchEvent(new Event('detail:open', { bubbles: true }));
+    panel.setAttribute(
+      'aria-label',
+      row.querySelector('.home-title')?.textContent ?? 'Details',
+    );
+
+    clearBranches();
+    body.replaceChildren(template.content.cloneNode(true));
+    card.scrollTop = 0;
+
+    if (wasOpen) {
+      // Replay the entrance of the new content.
+      body.classList.remove('is-swapped');
+      void body.offsetWidth;
+      body.classList.add('is-swapped');
+      drawBranches();
+      if (pushHistory && hasHistoryEntry) replacePanelHistory(detailId);
+    } else {
+      root.classList.toggle('detail-side', sideMedia.matches);
+      root.classList.add('detail-open');
+      afterSettle(drawBranches);
+      if (pushHistory && !pendingHistoryBack) pushPanelHistory(detailId);
+    }
+
+    panel.focus({ preventScroll: true });
+  }
+
+  function close({
+    restoreFocus = restoreFocusOnClose,
+    fromPopState = false,
+    syncHistory = true,
+  }: CloseOptions = {}) {
+    if (!trigger) return;
+
+    const row = trigger;
+
+    trigger = null;
+    restoreFocusOnClose = false;
+    row.setAttribute('aria-expanded', 'false');
+    clearBranches();
+    root.classList.remove('detail-open');
+
+    if (restoreFocus) {
+      row.focus({ preventScroll: true });
+    } else if (
+      document.activeElement instanceof HTMLElement &&
+      panel.contains(document.activeElement)
+    ) {
+      document.activeElement.blur();
+    }
+
+    if (hasHistoryEntry) {
+      hasHistoryEntry = false;
+
+      if (!fromPopState && syncHistory) {
+        pendingHistoryBack = true;
+        history.back();
+      } else if (!fromPopState) {
+        // The navigation that follows leaves this entry. Turn it back into
+        // the plain homepage entry, so Back from the next page shows the
+        // homepage with the panel closed.
+        const state = baseHistoryState();
+        delete state[HISTORY_KEY];
+        history.replaceState(state, '');
+      }
+    }
+
+    // Empty the panel once it is hidden, so an embedded video stops.
+    setTimeout(() => {
+      if (!trigger) body.replaceChildren();
+    }, settleMs);
+  }
+
+  document.addEventListener('click', (event) => {
+    const target = event.target as Element;
+    const row = target.closest<HTMLAnchorElement>('a[data-detail]');
+
+    if (row) {
+      // A modified click still opens the link itself, and so does a click
+      // on a wide-only row (Writing) on a narrow screen.
+      if (
+        (row.hasAttribute('data-detail-wide') && !sideMedia.matches) ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      const byKeyboard = event.detail === 0;
+
+      if (row === trigger) {
+        close({ restoreFocus: byKeyboard || restoreFocusOnClose });
+      } else {
+        open(row, { keyboard: byKeyboard });
+      }
+
+      return;
+    }
+
+    if (trigger && !panel.contains(target)) {
+      close({ syncHistory: !willNavigateCurrentTab(target, event) });
+    }
+  });
+
+  closeButton.addEventListener('click', (event) => {
+    close({ restoreFocus: event.detail === 0 || restoreFocusOnClose });
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && trigger) close({ restoreFocus: true });
+  });
+
+  window.addEventListener('popstate', (event) => {
+    if (pendingHistoryBack) {
+      pendingHistoryBack = false;
+
+      if (trigger && !hasHistoryEntry && trigger.dataset.detail) {
+        pushPanelHistory(trigger.dataset.detail);
+      }
+
+      return;
+    }
+
+    if (trigger) {
+      close({ fromPopState: true });
+      return;
+    }
+
+    const state = event.state;
+
+    if (
+      state &&
+      typeof state === 'object' &&
+      HISTORY_KEY in state &&
+      typeof (state as Record<string, unknown>)[HISTORY_KEY] === 'string'
+    ) {
+      const detailId = (state as Record<string, string>)[HISTORY_KEY];
+      const selector = 'a[data-detail="' + CSS.escape(detailId) + '"]';
+      const row = document.querySelector<HTMLAnchorElement>(selector);
+
+      if (row && (!row.hasAttribute('data-detail-wide') || sideMedia.matches)) {
+        hasHistoryEntry = true;
+        open(row, { keyboard: false, pushHistory: false });
+      }
+    }
+  });
+
+  window.addEventListener('scroll', scheduleLayout, { passive: true });
+  card.addEventListener('scroll', scheduleLayout, { passive: true });
+  window.addEventListener('resize', scheduleLayout);
+
+  sideMedia.addEventListener('change', () => {
+    if (trigger?.hasAttribute('data-detail-wide') && !sideMedia.matches) {
+      close();
+    }
+
+    root.classList.toggle('detail-side', sideMedia.matches);
+
+    if (trigger) afterSettle(drawBranches);
+  });
+</script>
+
+<style>
+  /* Wide-screen geometry: the column, the branch gap, and the panel form one
+     centred spread. The cover moves left by half the gap and panel. */
+  :global(html) {
+    --detail-column: 636px; /* .container max-width less its padding */
+    --detail-gap: 8rem;
+    --detail-edge: 2rem;
+    --detail-width: min(
+      36rem,
+      100vw - var(--detail-column) - var(--detail-gap) - 2 * var(--detail-edge)
+    );
+    --detail-branch-duration: 320ms;
+  }
+
+  :global(.detail-cover) {
+    transition:
+      transform var(--detail-duration) var(--detail-ease),
+      opacity var(--detail-duration) var(--detail-ease);
+  }
+
+  :global(html.detail-open.detail-side .detail-cover) {
+    transform: translateX(calc((var(--detail-gap) + var(--detail-width)) / -2));
+  }
+
+  /* Narrow screens: the page slides left, under the panel. */
+  :global(html.detail-open:not(.detail-side) .detail-cover) {
+    transform: translateX(-25%);
+    opacity: 0;
+  }
+
+  :global(html.detail-open:not(.detail-side)) {
+    overflow: hidden;
+  }
+
+  .detail {
+    position: fixed;
+    z-index: 20;
+    inset: 0;
+    display: flex;
+    background: var(--color-bg);
+    visibility: hidden;
+    transform: translateX(100%);
+    transition:
+      transform var(--detail-duration) var(--detail-ease),
+      opacity var(--detail-duration) var(--detail-ease),
+      visibility 0s linear var(--detail-duration);
+  }
+
+  :global(html.detail-side) .detail {
+    right: auto;
+    left: calc(
+      50vw + (var(--detail-column) + var(--detail-gap) - var(--detail-width)) /
+        2
+    );
+    width: var(--detail-width);
+    align-items: center;
+    padding-block: var(--detail-edge);
+    background: none;
+    opacity: 0;
+    pointer-events: none;
+
+    /* A page swinging open on the spine at its left edge. */
+    transform: perspective(80rem) rotateY(14deg) translateX(1.5rem);
+    transform-origin: left center;
+  }
+
+  :global(html.detail-open) .detail {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+    transition-delay: 0s;
+  }
+
+  .detail:focus {
+    outline: none;
+  }
+
+  .detail-card {
+    width: 100%;
+    max-width: 700px;
+    margin-inline: auto;
+    padding: 0 var(--pad-x, 20px) 2rem;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    background: var(--color-bg);
+    scrollbar-width: none;
+  }
+
+  .detail-card::-webkit-scrollbar {
+    display: none;
+  }
+
+  :global(html.detail-side) .detail-card {
+    max-height: 100%;
+    padding: 0 0 0.5rem;
+    pointer-events: auto;
+  }
+
+  .detail-bar {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 0.75rem;
+    background: var(--color-bg);
+  }
+
+  :global(html.detail-side) .detail-bar {
+    padding-top: 0;
+  }
+
+  .detail-close {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-right: -12px;
+    border: 0;
+    background: none;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    transition: color var(--duration-fast) ease;
+  }
+
+  .detail-close:hover {
+    color: var(--color-text);
+  }
+
+  :global(html.detail-side) .detail-close {
+    width: 32px;
+    height: 32px;
+    margin-right: 0; /* the card has no side padding to absorb it */
+  }
+
+  .detail-body.is-swapped {
+    animation: detail-swap 220ms var(--detail-ease);
+  }
+
+  @keyframes detail-swap {
+    from {
+      opacity: 0;
+      transform: translateX(0.75rem);
+    }
+  }
+
+  /* Branches: one SVG over the window, drawn in client coordinates. */
+  .detail-branches {
+    position: fixed;
+    z-index: 19;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .detail-branches :global(path) {
+    fill: none;
+    stroke: color-mix(in srgb, var(--color-text-muted) 70%, transparent);
+    stroke-width: 1;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+
+  .detail-branches :global(circle) {
+    fill: var(--color-text-muted);
+    opacity: 0;
+  }
+
+  .detail-branches :global(g) {
+    transition: opacity var(--duration-fast) ease;
+  }
+
+  .detail-branches :global(g.is-hidden) {
+    opacity: 0;
+  }
+
+  .detail-branches:global(.is-drawn) :global(path) {
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset var(--detail-branch-duration)
+      cubic-bezier(0.33, 1, 0.68, 1) var(--delay);
+  }
+
+  .detail-branches:global(.is-drawn) :global(circle) {
+    opacity: 1;
+    transition: opacity var(--duration-fast) ease
+      calc(var(--delay, 0ms) + var(--detail-branch-duration) * 0.8);
+  }
+
+  .detail-branches:global(.is-drawn) :global(.detail-branch-start) {
+    transition-delay: 0s;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :global(.detail-cover),
+    .detail,
+    .detail-branches :global(*) {
+      transition: none !important;
+    }
+
+    .detail-body.is-swapped {
+      animation: none;
+    }
+  }
+
+  /* Work panels: each project is a section of the article body. */
+  /* The icons take the h2 margins (DetailArticle compact rules), so the
+     row centres them on the title line. */
+  .work-project-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .work-project-head :global(.icon-links) {
+    flex-wrap: nowrap;
+    margin: 1.5rem 0 0.375rem;
+  }
+
+  /* The first project starts right under the header rule: drop the h2
+     margin and the 6px inside the icon boxes and title line box. */
+  .work-project:first-child .work-project-head > :global(*) {
+    margin-top: -0.375rem;
+  }
+
+  /* With no icons, the title line box adds 4px, not 6px. */
+  .work-project:first-child .work-project-head > :global(h2:only-child) {
+    margin-top: -0.25rem;
+  }
+
+  .work-project-summary {
+    color: var(--color-text-muted);
+  }
+
+  .work-project :global(mark) {
+    color: var(--color-text);
+    background: none;
+    font-weight: var(--weight-strong);
+  }
+
+  /* The excerpt: the first three lines of the first paragraph, cut with
+     an ellipsis; the button below leads to the rest. */
+  .post-excerpt {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    font-size: var(--text-sm);
+    line-height: var(--leading-normal);
+  }
+
+  /* Post previews end in one call to action: the post page. */
+  .post-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 2.5rem;
+    margin-top: 1rem;
+    padding: 0 1.125rem;
+    border-radius: 999px;
+    background: var(--color-text);
+    color: var(--color-bg);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-strong);
+    text-decoration: none;
+    transition: opacity var(--duration-fast) ease;
+  }
+
+  .post-cta:hover {
+    opacity: 0.85;
+    color: var(--color-bg);
+    text-decoration: none;
+  }
+
+  .post-cta:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+  }
+
+  .post-cta-arrow {
+    transition: transform var(--duration-fast) ease;
+  }
+
+  .post-cta:hover .post-cta-arrow {
+    transform: translateX(3px);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .post-cta-arrow {
+      transition: none;
+    }
+  }
+</style>

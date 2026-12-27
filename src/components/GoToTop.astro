@@ -1,0 +1,96 @@
+---
+/**
+ * GoToTop component
+ * Provides a button that scrolls the page back to the top when clicked.
+ */
+---
+
+<button id="go-to-top" class="go-to-top" aria-label="Go to top">
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d="m18 15-6-6-6 6"></path>
+  </svg>
+</button>
+
+<style>
+  .go-to-top {
+    position: fixed;
+    bottom: calc(2rem + env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    width: 3rem;
+    height: 3rem;
+    border-radius: 50%;
+    background-color: var(--color-bg);
+    color: var(--color-accent);
+    border: 1px solid var(--color-border);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition:
+      opacity var(--duration-fast) ease-out,
+      transform var(--duration-fast) ease-out,
+      background-color var(--duration-fast) ease-out;
+    opacity: 0;
+    visibility: hidden;
+    z-index: 1000;
+    box-shadow: 0 4px 12px
+      color-mix(in srgb, var(--color-text) 10%, transparent);
+  }
+
+  .go-to-top.visible {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  .go-to-top:hover {
+    transform: translateX(-50%) translateY(-4px);
+    background-color: var(--color-accent-glow);
+  }
+
+  @media (max-width: 768px) {
+    .go-to-top {
+      bottom: calc(1.5rem + env(safe-area-inset-bottom));
+      width: 2.75rem;
+      height: 2.75rem;
+    }
+  }
+</style>
+
+<script>
+  const SHOW_AFTER_PX = import.meta.env.PUBLIC_GO_TO_TOP_THRESHOLD_PX;
+
+  function initGoToTop() {
+    const button = document.getElementById('go-to-top');
+    if (!button) return;
+
+    const onScroll = () => {
+      button.classList.toggle('visible', window.scrollY > SHOW_AFTER_PX);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+
+    button.addEventListener('click', () => {
+      const reduceMotion = window.matchMedia(
+        '(prefers-reduced-motion: reduce)',
+      ).matches;
+      window.scrollTo({
+        top: 0,
+        behavior: reduceMotion ? 'auto' : 'smooth',
+      });
+    });
+  }
+
+  initGoToTop();
+</script>

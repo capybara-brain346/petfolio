@@ -1,0 +1,39 @@
+---
+title: 'Writing With MDX'
+description: 'A sample post that shows a code block, a list, an image, and an animated visual.'
+date: '2026-01-20'
+tags: ['guide', 'mdx']
+image: '/images/blog/sample/paw-trail.svg'
+---
+
+import CommitMessage from '../../components/blog-visuals/example/CommitMessage.astro';
+
+MDX is Markdown that can use components. Plain Markdown also works, so use MDX only when a post needs more.
+
+## A code block
+
+```ts
+export function greet(name: string): string {
+  return `Hello, ${name}`;
+}
+```
+
+## A list
+
+- Start with the point.
+- Use one idea in each paragraph.
+- Delete what the reader does not need.
+
+## An image
+
+Put blog images in `src/assets/blog/`. In a post, use the path `/images/blog/...`. The build makes the sizes that the page needs.
+
+![A trail of paw prints](/images/blog/sample/paw-trail.svg)
+
+## An animated visual
+
+A visual is an Astro component that you import into the post. This one plays while it is on the screen.
+
+<CommitMessage />
+
+Write each component tag on one line, and close it in the same tag. The Markdown copy of the post removes these lines, so readers of that copy get the text only.

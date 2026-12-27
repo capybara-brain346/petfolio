@@ -1,0 +1,92 @@
+---
+import BackLink from '@components/BackLink.astro';
+import Sticker from '@components/Sticker.astro';
+import { stickers } from '@data/data';
+import BaseLayout from '@layouts/BaseLayout.astro';
+import { getCollection } from 'astro:content';
+import {
+  formatShortDate,
+  sortedByDateDesc,
+  visibleBlogPosts,
+} from '@lib/collections';
+
+const posts = sortedByDateDesc(
+  visibleBlogPosts(await getCollection('blog')),
+).slice(0, import.meta.env.PUBLIC_HOME_POST_LIMIT);
+---
+
+<BaseLayout
+  title="Page not found"
+  description="This page does not exist. It may have moved or the link may be wrong."
+  robots="noindex, follow"
+>
+  <BackLink href="/" label="Back to home" />
+  <header class="not-found page-header">
+    <p class="code" aria-hidden="true">
+      <span>404</span>
+    </p>
+    <h1>Page not found<Sticker {...stickers.notFound} /></h1>
+    <p class="lede">
+      This page does not exist. It may have moved, or the link may be wrong.
+    </p>
+    <nav class="actions" aria-label="Recover from a missing page">
+      <a class="action-link" href="/blog">
+        Read the blog <span aria-hidden="true">→</span>
+      </a>
+    </nav>
+  </header>
+
+  {
+    posts.length > 0 && (
+      <section class="section" aria-labelledby="latest-heading">
+        <div class="section-head">
+          <h2 id="latest-heading" class="section-label">
+            Latest writing
+          </h2>
+        </div>
+        <ul class="entry-list">
+          {posts.map((post) => (
+            <li>
+              <a
+                class="entry"
+                href={`/blog/${post.id}`}
+                data-astro-prefetch="hover"
+              >
+                <div>
+                  <h3 class="entry-title">{post.data.title}</h3>
+                  <p class="entry-desc">{post.data.description}</p>
+                </div>
+                <time
+                  class="entry-meta"
+                  datetime={post.data.date.toISOString()}
+                >
+                  {formatShortDate(post.data.date)}
+                </time>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+</BaseLayout>
+
+<style>
+  .code {
+    margin: 0 0 0.5rem;
+  }
+
+  .code span:first-child {
+    font-family: var(--font-display);
+    font-size: clamp(4.5rem, 20vw, 7rem);
+    line-height: 1;
+    color: var(--color-text);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    margin-top: 1.5rem;
+  }
+</style>

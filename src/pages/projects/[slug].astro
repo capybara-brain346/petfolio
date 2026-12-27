@@ -1,0 +1,30 @@
+---
+import ProjectLayout from '@layouts/ProjectLayout.astro';
+import BlogImage from '@components/BlogImage.astro';
+import YouTube from '@components/YouTube.astro';
+import { getCollection, render, type CollectionEntry } from 'astro:content';
+
+interface Props {
+  project: CollectionEntry<'projects'>;
+}
+
+export async function getStaticPaths() {
+  const projects = (await getCollection('projects')).filter(
+    (project) => !project.data.draft,
+  );
+  return projects.map((project) => ({
+    params: { slug: project.id },
+    props: { project },
+  }));
+}
+
+const { project } = Astro.props as Props;
+if (!project) {
+  return Astro.redirect('/404');
+}
+const { Content } = await render(project);
+---
+
+<ProjectLayout project={project}>
+  <Content components={{ YouTube, img: BlogImage }} />
+</ProjectLayout>

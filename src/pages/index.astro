@@ -1,0 +1,500 @@
+---
+import BaseLayout from '@layouts/BaseLayout.astro';
+import Sticker from '@components/Sticker.astro';
+import RowPager from '@components/RowPager.astro';
+import TokenUsage from '@components/TokenUsage.astro';
+import DetailPanel, { type DetailItem } from '@components/DetailPanel.astro';
+import { Icon } from 'astro-icon/components';
+import { getCollection } from 'astro:content';
+import {
+  experiences,
+  home,
+  iconColors,
+  products,
+  profile,
+  stickers,
+} from '@data/data';
+import { isIdentitySocial } from '@lib/person-schema';
+import { sortedByDateDesc, visibleBlogPosts } from '@lib/collections';
+
+interface Row {
+  title: string;
+  desc?: string;
+  meta?: string;
+  href?: string;
+  external?: boolean;
+  rel?: string;
+  // The id of the row's <template> in DetailPanel: a click opens it there.
+  detail?: string;
+  // The panel opens only on wide screens; narrow screens follow the link.
+  wideOnly?: boolean;
+}
+
+const projects = sortedByDateDesc(await getCollection('projects')).filter(
+  (project) => !project.data.draft,
+);
+const posts = sortedByDateDesc(
+  visibleBlogPosts(await getCollection('blog')),
+).slice(0, import.meta.env.PUBLIC_HOME_POST_LIMIT);
+
+const postDateFormat: Intl.DateTimeFormatOptions = {
+  month: 'short',
+  year: 'numeric',
+};
+
+// A Work or Software row opens its detail in the panel beside the page.
+// Its href stays the company or project page, for a modified click.
+// "Jun 2024 - Dec 2024" -> "2024"; "Jun 2023 - Dec 2024" -> "2023 – 2024".
+const workYears = (date: string) =>
+  [...new Set(date.split(' - ').map((part) => part.replace(/^\w+ /, '')))].join(
+    ' – ',
+  );
+
+const detailItems: DetailItem[] = [
+  ...experiences.map((experience, index) => ({
+    id: `detail-work-${index}`,
+    kind: 'experience' as const,
+    experience,
+  })),
+  ...projects.map((project) => ({
+    id: `detail-project-${project.id}`,
+    kind: 'project' as const,
+    project,
+  })),
+  ...posts.map((post) => ({
+    id: `detail-post-${post.id}`,
+    kind: 'post' as const,
+    post,
+  })),
+];
+
+const work: Row[] = experiences.map((experience, index) => ({
+  title: experience.company,
+  desc: experience.role,
+  meta: workYears(experience.date),
+  href: experience.companyUrl,
+  external: true,
+  detail: `detail-work-${index}`,
+}));
+
+// A project's first impact stat ("100+ users"), else its year.
+const projectMeta = (project: (typeof projects)[number]) => {
+  const [stat] = project.data.impact;
+
+  return stat
+    ? `${stat.value} ${stat.metric.toLowerCase()}`
+    : String(project.data.date.getFullYear());
+};
+
+const software: Row[] = [
+  ...products.map((product) => ({
+    title: product.name,
+    desc: product.summary.trim(),
+    meta: product.stats.at(-1),
+    href: product.url,
+    external: true,
+  })),
+  ...projects.map((project) => ({
+    title: project.data.title,
+    desc: project.data.description,
+    meta: projectMeta(project),
+    href: `/projects/${project.id}`,
+    detail: `detail-project-${project.id}`,
+  })),
+];
+
+const writing: Row[] = posts.map((post) => ({
+  title: post.data.title,
+  meta: post.data.date.toLocaleDateString(home.postDateLocale, postDateFormat),
+  href: `/blog/${post.id}`,
+  detail: `detail-post-${post.id}`,
+  wideOnly: true,
+}));
+
+// Elsewhere is one line of icons, not rows.
+const elsewhere = profile.socials
+  .filter((social) => home.elsewhereSocials.includes(social.type))
+  .map((social) => ({
+    ...social,
+    link: {
+      title: social.label,
+      href: social.url,
+      external: social.type !== 'email',
+      rel: isIdentitySocial(social.type) ? 'me' : undefined,
+    } satisfies Row,
+  }));
+
+const sections = [
+  { id: 'work', label: 'Work', rows: work, wrap: true },
+  {
+    id: 'projects',
+    label: 'Software',
+    rows: software,
+    wrap: true,
+    pageSize: import.meta.env.PUBLIC_HOME_SOFTWARE_PAGE_SIZE,
+  },
+  { id: 'writing', label: 'Writing', rows: writing, more: '/blog' },
+];
+
+const linkAttrs = (row: Row) =>
+  row.detail
+    ? {
+        'data-detail': row.detail,
+        'data-detail-wide': row.wideOnly ? '' : undefined,
+        'data-astro-prefetch': row.wideOnly ? 'hover' : undefined,
+        'aria-controls': 'detail-panel',
+        'aria-expanded': 'false',
+      }
+    : row.external
+      ? {
+          target: '_blank',
+          rel: [row.rel, 'noopener noreferrer'].filter(Boolean).join(' '),
+        }
+      : { rel: row.rel, 'data-astro-prefetch': 'hover' };
+---
+
+<BaseLayout title="Home" markdownAlternate="/index.md">
+  <div class="detail-cover">
+    <header class="home-head rule-head">
+      <h1>{profile.name}</h1>
+      {
+        stickers.heroCats.map(({ right, phone = true, ...cat }) => (
+          <Sticker
+            {...cat}
+            class:list={['head-sticker', { 'head-sticker-wide': !phone }]}
+            style={{ right }}
+          />
+        ))
+      }
+      <span class="rule-head-note">{profile.location}</span>
+    </header>
+
+    {
+      sections.map((section) => (
+        <section
+          id={section.id}
+          class="home-section"
+          aria-labelledby={`${section.id}-label`}
+        >
+          <h2 id={`${section.id}-label`} class="home-label">
+            {section.more ? (
+              <a href={section.more} data-astro-prefetch="hover">
+                {section.label}
+              </a>
+            ) : (
+              section.label
+            )}
+          </h2>
+          <RowPager
+            label={section.label}
+            count={section.rows.length}
+            size={section.pageSize ?? section.rows.length}
+          >
+            <ul class:list={['home-rows', { 'home-rows-wrap': section.wrap }]}>
+              {section.rows.map((row) => (
+                <li>
+                  <a class="home-row" href={row.href} {...linkAttrs(row)}>
+                    <span class="home-text">
+                      <span class="home-title">{row.title}</span>
+                      {row.desc && <span class="home-desc">{row.desc}</span>}
+                    </span>
+                    {row.meta && <span class="home-meta">{row.meta}</span>}
+                    {row.external && !row.detail && (
+                      <span class="sr-only"> (opens in a new tab)</span>
+                    )}
+                  </a>
+                </li>
+              ))}
+              {section.more && (
+                <li>
+                  <a class="home-row home-more" href={section.more}>
+                    All posts <span aria-hidden="true">→</span>
+                  </a>
+                </li>
+              )}
+            </ul>
+          </RowPager>
+        </section>
+      ))
+    }
+
+    <section
+      id="elsewhere"
+      class="home-section"
+      aria-labelledby="elsewhere-label"
+    >
+      <h2 id="elsewhere-label" class="home-label">Elsewhere</h2>
+      <ul
+        class="home-icons"
+        style={`--home-icon-size: ${import.meta.env.PUBLIC_HOME_SOCIAL_ICON_SIZE}px`}
+      >
+        {
+          elsewhere.map((social) => (
+            <li>
+              <a
+                class="tap-target"
+                href={social.url}
+                aria-label={social.label}
+                style={
+                  iconColors[social.icon] &&
+                  `--icon-color: ${iconColors[social.icon]}`
+                }
+                {...linkAttrs(social.link)}
+              >
+                <Icon
+                  name={social.icon}
+                  size={import.meta.env.PUBLIC_HOME_SOCIAL_ICON_SIZE}
+                  aria-hidden="true"
+                />
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    {
+      import.meta.env.PUBLIC_AGENT_USAGE_URL && (
+        <section
+          id="tokens"
+          class="home-section"
+          aria-labelledby="tokens-label"
+        >
+          <h2 id="tokens-label" class="home-label">
+            Tokens
+            <span class="live-dot" aria-hidden="true" />
+          </h2>
+          <TokenUsage />
+        </section>
+      )
+    }
+  </div>
+
+  <DetailPanel items={detailItems} />
+</BaseLayout>
+
+<style>
+  /* .rule-head (global.css) styles the header; the cats sit on its rule,
+     left of the location. */
+  .home-head {
+    margin-top: var(--home-offset);
+  }
+
+  .home-section {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    margin-top: var(--home-section-gap);
+  }
+
+  .home-head + .home-section {
+    margin-top: calc(var(--home-section-gap) * 1.25);
+  }
+
+  .home-label {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--home-text);
+    font-weight: var(--weight-regular);
+    line-height: var(--leading-snug);
+  }
+
+  .home-label a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* TokenUsage.astro sets data-live while its last request succeeded. */
+  .live-dot {
+    position: relative;
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-left: 0.5rem;
+    border-radius: 50%;
+    background: var(--color-live);
+    vertical-align: middle;
+    visibility: hidden;
+  }
+
+  [data-live] .live-dot {
+    visibility: visible;
+  }
+
+  .live-dot::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: inherit;
+    content: '';
+    animation: live-ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+
+  @keyframes live-ping {
+    75%,
+    100% {
+      transform: scale(2.5);
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .live-dot::after {
+      animation: none;
+    }
+  }
+
+  .home-rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--home-row-gap);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .home-rows li {
+    margin: 0;
+  }
+
+  /* One line per row: the description truncates before the meta wraps. */
+  .home-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1.5rem;
+    color: var(--color-text);
+    font-size: var(--home-text);
+    line-height: var(--leading-snug);
+    text-decoration: none;
+  }
+
+  .home-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .home-more {
+    justify-content: flex-start;
+    gap: 0.375rem;
+  }
+
+  .home-desc {
+    font-size: var(--text-2xs);
+  }
+
+  .home-desc::before {
+    content: ', ';
+  }
+
+  .home-desc,
+  .home-meta,
+  .home-more,
+  .home-label a:hover {
+    color: var(--color-text-muted);
+  }
+
+  .home-meta {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .home-title {
+    transition: color var(--duration-fast) ease;
+  }
+
+  /* The open row stays dark; its branches start at the meta. */
+  .home-row[aria-expanded='true'],
+  .home-row[aria-expanded='true'] .home-meta {
+    color: var(--color-text);
+  }
+
+  .home-row:hover,
+  .home-row:hover .home-title,
+  .home-label a:hover {
+    color: var(--color-text-muted);
+    text-decoration: none;
+  }
+
+  .home-head,
+  .home-section {
+    --home-offset: 3rem;
+    --home-text: var(--text-sm);
+    --home-section-gap: 2rem;
+    --home-row-gap: 0.5rem;
+  }
+
+  /* Pull the row left so the first glyph lines up with the rows above. */
+  .home-icons {
+    display: flex;
+    gap: 0.25rem;
+    margin: 0 0 0 calc((var(--home-icon-size) - 28px) / 2);
+    padding: 0;
+    list-style: none;
+  }
+
+  .home-icons li {
+    margin: 0;
+  }
+
+  .home-icons a {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 22px; /* one text line, so the label and icons align */
+    color: var(--icon-color, var(--color-text-muted));
+    transition: opacity var(--duration-fast) ease;
+  }
+
+  .home-icons a:hover {
+    opacity: 0.7;
+  }
+
+  /* Short laptop screens: less space, so that the page needs no scroll. */
+  @media (min-width: 601px) and (max-height: 780px) {
+    .home-head,
+    .home-section {
+      --home-offset: 1rem;
+      --home-section-gap: 1.5rem;
+    }
+  }
+
+  /* Phones: the label sits above its rows. */
+  @media (max-width: 600px) {
+    .home-head,
+    .home-section {
+      --home-offset: 0.5rem;
+    }
+
+    .home-section {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.375rem;
+    }
+
+    .head-sticker-wide {
+      display: none;
+    }
+
+    /* Work and Software: the description moves under the title and wraps,
+       so phones show all of it. Writing rows still truncate. */
+    .home-rows-wrap .home-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0.125rem 0.75rem;
+    }
+
+    .home-rows-wrap .home-text {
+      display: contents;
+      white-space: normal;
+    }
+
+    .home-rows-wrap .home-desc {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+
+    .home-rows-wrap .home-desc::before {
+      content: none;
+    }
+  }
+</style>
